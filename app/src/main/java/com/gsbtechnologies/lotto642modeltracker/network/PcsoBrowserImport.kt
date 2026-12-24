@@ -27,6 +27,8 @@ internal object PcsoBrowserImport {
         results.forEach { result ->
             val date = LocalDate.parse(result.drawDate)
             require(!date.isAfter(today)) { "A result has a future draw date; no results were imported." }
+            require(result.jackpotCentavos == null || result.jackpotCentavos > 0) { "Invalid jackpot amount." }
+            require(result.jackpotWinners == null || result.jackpotWinners >= 0) { "Invalid jackpot winner count." }
             require(result.numbers.size == 6 && result.numbers.distinct().size == 6 && result.numbers.all { it in 1..42 }) {
                 "Each result needs six unique numbers from 1 to 42."
             }
@@ -34,12 +36,19 @@ internal object PcsoBrowserImport {
         require(results.groupBy { it.drawDate }.values.none { group -> group.map { it.numbers.sorted() }.distinct().size > 1 }) {
             "Different results were found for the same date; no results were imported."
         }
-        return results.map { it.copy(numbers = it.numbers.sorted()) }.distinctBy { it.drawDate }.sortedBy { it.drawDate }
+        return results.groupBy { it.drawDate }.values.map { group ->
+            val amounts=group.mapNotNull { it.jackpotCentavos }.distinct()
+            val winners=group.mapNotNull { it.jackpotWinners }.distinct()
+            require(amounts.size<=1 && winners.size<=1) { "Conflicting jackpot details were found for the same draw date." }
+            group.first().copy(numbers=group.first().numbers.sorted(),jackpotCentavos=amounts.singleOrNull(),jackpotWinners=winners.singleOrNull())
+        }.sortedBy { it.drawDate }
     }
 
     fun decodeRows(rows: List<String>): List<Pcso642Result> = validate(rows.map { row ->
         val parts = row.split('|')
-        require(parts.size == 2) { "Invalid result data." }
-        Pcso642Result(parts[0], parts[1].split(',').map { it.toInt() })
+        require(parts.size == 2 || parts.size == 4) { "Invalid result data." }
+        Pcso642Result(parts[0], parts[1].split(',').map { it.toInt() },
+            parts.getOrNull(2)?.takeIf { it.isNotEmpty() }?.toLong(),
+            parts.getOrNull(3)?.takeIf { it.isNotEmpty() }?.toInt())
     })
 }
