@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -134,11 +135,17 @@ private fun winningNumbersForTicket(s:LottoState,t:TicketEntity):Set<Int>?{
 }
 
 @Composable fun ResultsScreen(vm:LottoViewModel,s:LottoState){
+    val context=LocalContext.current
+    val browserImporter=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()){result->
+        if(result.resultCode==Activity.RESULT_OK) result.data?.getStringArrayListExtra(PcsoBrowserActivity.ROWS)?.let{vm.importBrowserResults(it)}
+    }
     var date by remember(s.runs.firstOrNull()?.targetDrawDate){mutableStateOf(s.runs.firstOrNull()?.targetDrawDate?:"")}
     var fields by remember{mutableStateOf(List(6){""})}
     var error by remember{mutableStateOf<String?>(null)}
     LazyColumn(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
         item{SectionCard("Online results"){
+            Button(onClick={browserImporter.launch(Intent(context,PcsoBrowserActivity::class.java))},enabled=!s.syncing,modifier=Modifier.fillMaxWidth()){Text("IMPORT FROM PCSO BROWSER")}
+            Text("Open PCSO, search Lotto 6/42, add the displayed results, then tap Done.")
             Text("Latest saved draw: ${s.draws.firstOrNull()?.drawDate ?: "none"}")
             Text(s.syncStatus ?: "Tap Refresh Results to check PCSO.")
             Button(onClick={vm.refreshLatestPcsoResult()},enabled=!s.syncing,modifier=Modifier.fillMaxWidth()){Text(if(s.syncing) "CHECKING PCSO…" else "REFRESH RESULTS")}
@@ -204,7 +211,7 @@ private fun winningNumbersForTicket(s:LottoState,t:TicketEntity):Set<Int>?{
             Button(onClick={vm.testMajorWin()},Modifier.fillMaxWidth()){Text("TEST SELECTED ALERT SOUND")}
             OutlinedButton(onClick={activity.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,activity.packageName))},Modifier.fillMaxWidth()){Text("ANDROID NOTIFICATION SETTINGS")}
         }}
-        item{Text("App version 1.1.3 • Model V1.0\nPackage ID is fixed for in-place updates. Future database changes must use non-destructive Room migrations.",fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
+        item{Text("App version 1.1.4 • Model V1.0\nPackage ID is fixed for in-place updates. Future database changes must use non-destructive Room migrations.",fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
     }
 }
 
