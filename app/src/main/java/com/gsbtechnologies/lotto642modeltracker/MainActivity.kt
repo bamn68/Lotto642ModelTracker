@@ -35,6 +35,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gsbtechnologies.lotto642modeltracker.data.*
 import com.gsbtechnologies.lotto642modeltracker.model.SignalGroup
 import com.gsbtechnologies.lotto642modeltracker.ui.LottoTheme
+import com.gsbtechnologies.lotto642modeltracker.ui.LastDrawJackpotCard
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.*
@@ -91,6 +92,7 @@ enum class Tab(val label:String){HOME("Home"),GENERATE("Generate"),TICKETS("Tick
         ?: s.runs.firstOrNull()?.targetDrawDate
     LazyColumn(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
         item{HeroCard("NEXT DRAW", next?:"—", "Model V1.0 • ${s.baseline.firstOrNull()?.totalDraws?:0} baseline draws")}
+        item{LastDrawJackpotCard(latest)}
         item{SectionCard("Latest verified result"){NumberRow(latest?.numbersCsv?.toNumbers()?:emptyList());Spacer(Modifier.height(6.dp));Text(latest?.drawDate?:"No result",color=MaterialTheme.colorScheme.onSurfaceVariant)}}
         item{SectionCard("Current model signals"){
             val hot=s.signals.filter{it.group==SignalGroup.HOT}.take(6)
@@ -212,7 +214,7 @@ private fun winningNumbersForTicket(s:LottoState,t:TicketEntity):Set<Int>?{
             Button(onClick={vm.testMajorWin()},Modifier.fillMaxWidth()){Text("TEST SELECTED ALERT SOUND")}
             OutlinedButton(onClick={activity.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,activity.packageName))},Modifier.fillMaxWidth()){Text("ANDROID NOTIFICATION SETTINGS")}
         }}
-        item{Text("App version 1.1.5 • Model V1.0\nPackage ID is fixed for in-place updates. Future database changes must use non-destructive Room migrations.",fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
+        item{Text("App version 1.1.6 • Model V1.0\nPackage ID is fixed for in-place updates. Future database changes must use non-destructive Room migrations.",fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
     }
 }
 
