@@ -1,5 +1,6 @@
 package com.gsbtechnologies.lotto642modeltracker.network
 
+import com.gsbtechnologies.lotto642modeltracker.data.DrawPrize
 import java.net.CookieManager
 import java.net.CookiePolicy
 import java.net.HttpURLConnection
@@ -16,7 +17,9 @@ import java.util.Locale
 /** A validated Lotto 6/42 result read directly from the official PCSO website. */
 data class Pcso642Result(
     val drawDate: String,
-    val numbers: List<Int>
+    val numbers: List<Int>,
+    val jackpotCentavos: Long? = null,
+    val jackpotWinners: Int? = null
 )
 
 class Pcso642ResultProvider(
@@ -110,6 +113,7 @@ internal object Pcso642ResultParser {
     private val attribute = Regex("([A-Za-z_:][A-Za-z0-9_:.-]*)\\s*=\\s*([\"'])(.*?)\\2", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
     private val table = Regex("<table\\b[^>]*id\\s*=\\s*([\"'])cphContainer_cpContent_GridView1\\1[^>]*>(.*?)</table>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
     private val row = Regex("<tr\\b[^>]*>(.*?)</tr>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    private val header = Regex("<th\\b[^>]*>(.*?)</th>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
     private val cell = Regex("<td\\b[^>]*>(.*?)</td>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
     private val tag = Regex("<[^>]+>", setOf(RegexOption.DOT_MATCHES_ALL))
     private val lottoNumber = Regex("\\d+")
@@ -147,6 +151,9 @@ internal object Pcso642ResultParser {
 
     fun parseResults(html: String): List<Pcso642Result> {
         val tableBody = table.find(html)?.groupValues?.getOrNull(2) ?: html
+        val headers=header.findAll(tableBody).map { htmlToText(it.groupValues[1]).lowercase(Locale.US) }.toList()
+        val jackpotIndex=if(headers.isEmpty()) 3 else headers.indexOfFirst { "jackpot" in it && "winner" !in it }
+        val winnersIndex=if(headers.isEmpty()) 4 else headers.indexOfFirst { "winner" in it }
         return row.findAll(tableBody).mapNotNull { rowMatch ->
             val cells = cell.findAll(rowMatch.groupValues[1]).map { htmlToText(it.groupValues[1]) }.toList()
             if (cells.size < 3) return@mapNotNull null
@@ -157,7 +164,9 @@ internal object Pcso642ResultParser {
             if (numbers.size != 6 || numbers.distinct().size != 6 || numbers.any { it !in 1..42 }) return@mapNotNull null
 
             val date = parseDate(cells[2]) ?: return@mapNotNull null
-            Pcso642Result(date.toString(), numbers.sorted())
+            Pcso642Result(date.toString(), numbers.sorted(),
+                cells.getOrNull(jackpotIndex)?.let(DrawPrize::parseCentavos),
+                cells.getOrNull(winnersIndex)?.let(DrawPrize::parseWinners))
         }.toList()
     }
 
