@@ -1,4 +1,4 @@
-# Lotto 6/42 Model Tracker — Android V1.1.3
+# Lotto 6/42 Model Tracker — Android V1.1.4
 
 A local-first Android app for **prospectively** generating and auditing Philippine Lotto 6/42 model portfolios. It does not claim to predict a fair lottery; all distinct 6-number combinations remain equally likely. The model is a disciplined selection/coverage framework and is evaluated against an equal-size random-control portfolio.
 
@@ -36,7 +36,7 @@ gradle assembleDebug
 
 ## Online result updates
 
-The app checks the official PCSO result search on launch. Results → Refresh Results retries the check and displays its status. Session cookies are preserved across the search form submission; only validated Lotto 6/42 rows are accepted. HTTP errors or unreadable pages leave saved data intact. PCSO may deny automated requests, in which case the app reports the failure and verified results can still be entered manually. See [1.1.3 release notes](RELEASE_NOTES_1.1.3.md) for validation limits.
+The app checks the official PCSO result search on launch. Results → Refresh Results retries the check and displays its status. Session cookies are preserved across the search form submission; only validated Lotto 6/42 rows are accepted. HTTP errors or unreadable pages leave saved data intact. PCSO may deny automated requests, in which case the app reports the failure and verified results can still be entered manually. If direct requests are denied, Results → Import from PCSO Browser opens a user-operated official search. Search Lotto 6/42, add displayed result pages, then tap Done. Read [1.1.4 release notes](RELEASE_NOTES_1.1.4.md) for validation limits.
 
 ## Upgrade policy
 
