@@ -14,6 +14,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 data class LottoState(
     val draws:List<DrawEntity> = emptyList(),
@@ -23,6 +25,8 @@ data class LottoState(
     val matches:List<MatchEntity> = emptyList(),
     val signals:List<NumberSignal> = emptyList(),
     val message:String? = null,
+    val syncStatus:String? = null,
+    val syncing:Boolean = false,
     val busy:Boolean=false
 )
 
@@ -32,6 +36,8 @@ class LottoViewModel(app:Application):AndroidViewModel(app) {
     private val engine=RecommendationEngine()
     private val backup=BackupManager(app,dao)
     private val resultProvider=Pcso642ResultProvider()
+    private val syncMutex=Mutex()
+    @Volatile private var lastSyncAttemptAt=0L
     private val _state=MutableStateFlow(LottoState(busy=true))
     val state:StateFlow<LottoState> = _state
     private val prefs=app.getSharedPreferences("settings",Context.MODE_PRIVATE)
@@ -49,7 +55,7 @@ class LottoViewModel(app:Application):AndroidViewModel(app) {
     suspend fun refresh(message:String?=null) {
         val draws=dao.allDraws()
         val baseline=dao.allBaseline()
-        _state.value=LottoState(draws,baseline,dao.allRuns(),dao.allTickets(),dao.allMatches(),engine.analyze(draws,baseline),message,false)
+        _state.value=LottoState(draws,baseline,dao.allRuns(),dao.allTickets(),dao.allMatches(),engine.analyze(draws,baseline),message,_state.value.syncStatus,_state.value.syncing,false)
     }
 
     fun clearMessage(expected:String?=null) {
@@ -57,20 +63,38 @@ class LottoViewModel(app:Application):AndroidViewModel(app) {
         if(expected==null || current==expected) _state.value=_state.value.copy(message=null)
     }
 
+    fun refreshOnForeground() {
+        if(_state.value.busy || _state.value.syncing || System.currentTimeMillis()-lastSyncAttemptAt<5*60_000L) return
+        refreshLatestPcsoResult()
+    }
+
     fun refreshLatestPcsoResult()=viewModelScope.launch(Dispatchers.IO) {
         syncOfficialResults(startup=false)
     }
 
-    private suspend fun syncOfficialResults(startup:Boolean) {
+    private suspend fun syncOfficialResults(startup:Boolean) = syncMutex.withLock {
+        lastSyncAttemptAt=System.currentTimeMillis()
+        _state.value=_state.value.copy(syncing=true,syncStatus="Checking official PCSO results…")
+        try {
+            syncOfficialResultsLocked(startup)
+        } finally {
+            _state.value=_state.value.copy(syncing=false)
+        }
+    }
+
+    private suspend fun syncOfficialResultsLocked(startup:Boolean) {
         val fetched=runCatching { resultProvider.fetchRecent() }
         if(fetched.isFailure) {
-            refresh(if(startup) "PCSO result check unavailable — showing saved results" else "Could not refresh PCSO results: ${fetched.exceptionOrNull()?.message ?: "network error"}")
+            val error="Could not refresh PCSO results: ${fetched.exceptionOrNull()?.message ?: "network error"}"
+            _state.value=_state.value.copy(syncStatus=error)
+            refresh(error)
             return
         }
 
         val results=fetched.getOrDefault(emptyList())
         if(results.isEmpty()) {
-            refresh(if(startup) null else "PCSO check completed; no recent Lotto 6/42 result was returned")
+            _state.value=_state.value.copy(syncStatus="No recent Lotto 6/42 result was returned. Saved results have been kept.")
+            refresh(_state.value.syncStatus)
             return
         }
 
@@ -124,6 +148,7 @@ class LottoViewModel(app:Application):AndroidViewModel(app) {
             startup -> null
             else -> "Lotto 6/42 results are already up to date"
         }
+        _state.value=_state.value.copy(syncStatus=message ?: "PCSO check completed. Latest saved result: ${dao.allDraws().firstOrNull()?.drawDate ?: "none"}.")
         refresh(message)
     }
 
