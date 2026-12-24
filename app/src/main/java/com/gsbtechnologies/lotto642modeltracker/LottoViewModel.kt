@@ -223,6 +223,23 @@ class LottoViewModel(app:Application):AndroidViewModel(app) {
         refresh("Generated $n model lines + $n random-control lines for $target")
     }
 
+    fun deleteTickets(selectedIds:Set<Long>)=viewModelScope.launch(Dispatchers.IO) {
+        if(selectedIds.isEmpty()) return@launch
+        syncMutex.withLock {
+            _state.value=_state.value.copy(busy=true,message=null)
+            try {
+                val deleted=db.withTransaction {
+                    val plan=TicketDeletionPlan.create(dao.allTickets(),selectedIds)
+                    var removed=0
+                    for(batch in plan.batches()) removed+=dao.deleteTicketIds(batch)
+                    check(removed==plan.allIds.size) { "Ticket deletion was incomplete; changes were rolled back." }
+                    plan.modelIds.size
+                }
+                refresh(if(deleted==0) "The selected tickets are no longer available" else "Deleted $deleted ticket(s) and their linked comparison records")
+            } catch(error:Exception) { refresh("Could not delete tickets: ${error.message}") }
+        }
+    }
+
     fun setBought(ticketId:Long,bought:Boolean)=viewModelScope.launch(Dispatchers.IO){
         dao.setBought(ticketId,bought,System.currentTimeMillis())
         refresh(if(bought)"Ticket locked as bought" else "Ticket marked not bought")
