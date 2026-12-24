@@ -1,5 +1,6 @@
 package com.gsbtechnologies.lotto642modeltracker.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -19,7 +20,8 @@ data class DrawEntity(
 data class BaselineFrequencyEntity(
     @PrimaryKey val number: Int,
     val count: Int,
-    val totalDraws: Int
+    val totalDraws: Int,
+    @ColumnInfo(defaultValue = "'2026-09-10'") val cutoffDate: String = "2026-09-10"
 )
 
 @Entity(tableName = "model_runs", indices=[Index("targetDrawDate")])
