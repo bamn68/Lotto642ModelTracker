@@ -10,6 +10,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeFormatterBuilder
+import java.time.format.ResolverStyle
 import java.util.Locale
 
 /** A validated Lotto 6/42 result read directly from the official PCSO website. */
@@ -85,7 +86,7 @@ class Pcso642ResultProvider(
             }
             val code = connection.responseCode
             cookies.put(URL(endpoint).toURI(), connection.headerFields.filterKeys { it != null })
-            if (code == 403) throw IllegalStateException("PCSO denied the online request (HTTP 403). Saved results have been kept; please retry later.")
+            if (code == 403) throw IllegalStateException("PCSO denied the online request (HTTP 403). Saved results have been kept. Use Import from PCSO Browser.")
             if (code !in 200..299) throw IllegalStateException("PCSO returned HTTP $code")
             return connection.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
         } finally {
@@ -111,20 +112,21 @@ internal object Pcso642ResultParser {
     private val row = Regex("<tr\\b[^>]*>(.*?)</tr>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
     private val cell = Regex("<td\\b[^>]*>(.*?)</td>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
     private val tag = Regex("<[^>]+>", setOf(RegexOption.DOT_MATCHES_ALL))
-    private val lottoNumber = Regex("(?<!\\d)(0?[1-9]|[1-3]\\d|4[0-2])(?!\\d)")
+    private val lottoNumber = Regex("\\d+")
 
     private val dateFormats = listOf(
-        "M/d/yyyy",
-        "MM/dd/yyyy",
-        "M-d-yyyy",
-        "MM-dd-yyyy",
-        "MMMM d, yyyy",
-        "MMM d, yyyy"
+        "M/d/uuuu",
+        "MM/dd/uuuu",
+        "M-d-uuuu",
+        "MM-dd-uuuu",
+        "MMMM d, uuuu",
+        "MMM d, uuuu"
     ).map { pattern ->
         DateTimeFormatterBuilder()
             .parseCaseInsensitive()
             .appendPattern(pattern)
             .toFormatter(Locale.US)
+            .withResolverStyle(ResolverStyle.STRICT)
     }
 
     fun extractAspNetState(html: String): AspNetState {
@@ -151,7 +153,7 @@ internal object Pcso642ResultParser {
             val game = cells[0].replace(" ", "").lowercase(Locale.US)
             if (game != "lotto6/42" && game != "6/42") return@mapNotNull null
 
-            val numbers = lottoNumber.findAll(cells[1]).map { it.groupValues[1].toInt() }.toList()
+            val numbers = lottoNumber.findAll(cells[1]).map { it.value.toIntOrNull() ?: -1 }.toList()
             if (numbers.size != 6 || numbers.distinct().size != 6 || numbers.any { it !in 1..42 }) return@mapNotNull null
 
             val date = parseDate(cells[2]) ?: return@mapNotNull null
