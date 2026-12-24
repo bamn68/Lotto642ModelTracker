@@ -131,6 +131,7 @@ class LottoViewModel(app:Application):AndroidViewModel(app) {
         var upgraded=0
         var conflicts=0
         var outcomes=0
+        var prizeUpdates=0
         var changed=false
         val accepted=mutableListOf<DrawEntity>()
 
@@ -147,7 +148,15 @@ class LottoViewModel(app:Application):AndroidViewModel(app) {
                 conflicts++
                 continue
             }
-            if(existing?.verified==true && existing.numbersCsv==csv) continue
+            if(existing?.verified==true && existing.numbersCsv==csv) {
+                val enriched=existing.withPrizeDetails(result.jackpotCentavos,result.jackpotWinners)
+                if(enriched!=existing) {
+                    dao.updateDrawPrize(existing.id,enriched.jackpotCentavos,enriched.jackpotWinners)
+                    prizeUpdates++
+                    changed=true
+                }
+                continue
+            }
 
             val drawId=dao.insertDraw(
                 DrawEntity(
@@ -156,7 +165,9 @@ class LottoViewModel(app:Application):AndroidViewModel(app) {
                     numbersCsv=csv,
                     source=source,
                     verified=true,
-                    createdAt=existing?.createdAt?:System.currentTimeMillis()
+                    createdAt=existing?.createdAt?:System.currentTimeMillis(),
+                    jackpotCentavos=result.jackpotCentavos ?: existing?.jackpotCentavos,
+                    jackpotWinners=result.jackpotWinners ?: existing?.jackpotWinners
                 )
             )
             val draw=dao.drawForDate(result.drawDate)
@@ -180,6 +191,7 @@ class LottoViewModel(app:Application):AndroidViewModel(app) {
         val message=when {
             conflicts>0 -> "PCSO sync updated ${inserted+upgraded} draw(s); $conflicts verified-result conflict(s) were preserved for review"
             inserted+upgraded>0 -> "PCSO sync added/verified ${inserted+upgraded} Lotto 6/42 draw(s) and scored $outcomes ticket outcomes"
+            prizeUpdates>0 -> "PCSO jackpot details updated for $prizeUpdates saved draw(s)"
             startup -> null
             else -> "Lotto 6/42 results are already up to date"
         }
@@ -222,7 +234,7 @@ class LottoViewModel(app:Application):AndroidViewModel(app) {
                 // Validate the whole snapshot before any database mutation.
                 val draw=db.withTransaction {
                     val existing=dao.drawForDate(date)
-                    val candidate=DrawEntity(id=existing?.id?:0,drawDate=date,numbersCsv=nums.toCsv(),source="Manual verified",verified=true,createdAt=existing?.createdAt?:System.currentTimeMillis())
+                    val candidate=DrawEntity(id=existing?.id?:0,drawDate=date,numbersCsv=nums.toCsv(),source="Manual verified",verified=true,createdAt=existing?.createdAt?:System.currentTimeMillis(),jackpotCentavos=existing?.jackpotCentavos,jackpotWinners=existing?.jackpotWinners)
                     BaselineCalculator.calculate(dao.allDraws().filter{it.drawDate!=date}+candidate)
                     dao.insertDraw(candidate)
                     baselines.refresh()
