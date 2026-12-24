@@ -13,8 +13,19 @@ data class DrawEntity(
     val numbersCsv: String,
     val source: String,
     val verified: Boolean,
-    val createdAt: Long = System.currentTimeMillis()
-)
+    val createdAt: Long = System.currentTimeMillis(),
+    val jackpotCentavos: Long? = null,
+    val jackpotWinners: Int? = null
+) {
+    init {
+        require(jackpotCentavos == null || jackpotCentavos > 0) { "Invalid jackpot amount" }
+        require(jackpotWinners == null || jackpotWinners >= 0) { "Invalid jackpot winner count" }
+    }
+    fun withPrizeDetails(amount: Long?, winners: Int?): DrawEntity = copy(
+        jackpotCentavos=amount ?: jackpotCentavos,
+        jackpotWinners=winners ?: jackpotWinners
+    )
+}
 
 @Entity(tableName = "baseline_frequency")
 data class BaselineFrequencyEntity(
