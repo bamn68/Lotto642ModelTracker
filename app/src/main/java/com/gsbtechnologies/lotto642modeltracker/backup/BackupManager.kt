@@ -73,7 +73,9 @@ class BackupManager(private val context: Context, private val db: AppDatabase) {
         val draws = p.getJSONArray("draws").objects().map {
             DrawEntity(
                 it.getLong("id"), it.getString("drawDate"), it.getString("numbersCsv"),
-                it.getString("source"), it.getBoolean("verified"), it.getLong("createdAt")
+                it.getString("source"), it.getBoolean("verified"), it.getLong("createdAt"),
+                if(it.has("jackpotCentavos") && !it.isNull("jackpotCentavos")) it.getLong("jackpotCentavos") else null,
+                if(it.has("jackpotWinners") && !it.isNull("jackpotWinners")) it.getInt("jackpotWinners") else null
             )
         }
         val runs = p.getJSONArray("runs").objects().map {
@@ -141,6 +143,7 @@ class BackupManager(private val context: Context, private val db: AppDatabase) {
         fun drawJson(x: DrawEntity) = JSONObject()
             .put("id", x.id).put("drawDate", x.drawDate).put("numbersCsv", x.numbersCsv)
             .put("source", x.source).put("verified", x.verified).put("createdAt", x.createdAt)
+            .put("jackpotCentavos", x.jackpotCentavos ?: JSONObject.NULL).put("jackpotWinners", x.jackpotWinners ?: JSONObject.NULL)
         fun runJson(x: ModelRunEntity) = JSONObject()
             .put("id", x.id).put("targetDrawDate", x.targetDrawDate).put("modelVersion", x.modelVersion)
             .put("generatedAt", x.generatedAt).put("dataCutoff", x.dataCutoff)
