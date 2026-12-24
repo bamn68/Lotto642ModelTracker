@@ -3,6 +3,7 @@ package com.gsbtechnologies.lotto642modeltracker
 import android.app.Application
 import android.content.Context
 import android.net.Uri
+import androidx.room.withTransaction
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.gsbtechnologies.lotto642modeltracker.backup.BackupManager
@@ -36,7 +37,8 @@ class LottoViewModel(app:Application):AndroidViewModel(app) {
     private val db=AppDatabase.get(app)
     private val dao=db.lottoDao()
     private val engine=RecommendationEngine()
-    private val backup=BackupManager(app,dao)
+    private val backup=BackupManager(app,db)
+    private val baselines=BaselineRepository(db)
     private val resultProvider=Pcso642ResultProvider()
     private val syncMutex=Mutex()
     @Volatile private var lastSyncAttemptAt=0L
@@ -55,8 +57,10 @@ class LottoViewModel(app:Application):AndroidViewModel(app) {
     }
 
     suspend fun refresh(message:String?=null) {
-        val draws=dao.allDraws()
-        val baseline=dao.allBaseline()
+        val (draws,baseline)=db.withTransaction {
+            val draws=dao.allDraws()
+            draws to baselines.refresh()
+        }
         _state.value=LottoState(draws,baseline,dao.allRuns(),dao.allTickets(),dao.allMatches(),engine.analyze(draws,baseline),message,_state.value.syncStatus,_state.value.syncing,false)
     }
 
@@ -128,7 +132,9 @@ class LottoViewModel(app:Application):AndroidViewModel(app) {
         var conflicts=0
         var outcomes=0
         var changed=false
+        val accepted=mutableListOf<DrawEntity>()
 
+        db.withTransaction {
         // Oldest first keeps scoring and backup/audit behavior deterministic when several draws
         // are caught up in one launch.
         for(result in results.sortedBy { it.drawDate }) {
@@ -158,10 +164,14 @@ class LottoViewModel(app:Application):AndroidViewModel(app) {
 
             // Only a newly accepted/verified result can trigger the loud Bought & Locked alert.
             // A later app launch sees the verified row and will not alert again for the same draw.
-            outcomes += scoreDraw(draw, notifyMajorWins=true)
+            accepted += draw
             if(existing==null) inserted++ else upgraded++
             changed=true
         }
+        baselines.refresh()
+        }
+        // Emit notifications only after result rows and baseline commit together.
+        for(draw in accepted) outcomes += scoreDraw(draw, notifyMajorWins=true)
 
         if(changed && prefs.getBoolean("auto_backup_after_draw",false)) {
             prefs.getString("backup_tree_uri",null)?.let { runCatching { backup.autoBackupToTree(it) } }
@@ -179,8 +189,10 @@ class LottoViewModel(app:Application):AndroidViewModel(app) {
 
     fun generate(lines:Int) = viewModelScope.launch(Dispatchers.IO) {
         _state.value=_state.value.copy(busy=true,message=null)
-        val draws=dao.allDraws()
-        val baseline=dao.allBaseline()
+        val (draws,baseline)=db.withTransaction {
+            val draws=dao.allDraws()
+            draws to baselines.refresh()
+        }
         if(draws.isEmpty()) {
             refresh("No draw history is available")
             return@launch
@@ -205,15 +217,24 @@ class LottoViewModel(app:Application):AndroidViewModel(app) {
     }
 
     fun saveVerifiedResult(date:String, nums:List<Int>)=viewModelScope.launch(Dispatchers.IO) {
-        require(nums.size==6 && nums.distinct().size==6 && nums.all{it in 1..42})
-        val existing=dao.drawForDate(date)
-        dao.insertDraw(DrawEntity(id=existing?.id?:0,drawDate=date,numbersCsv=nums.toCsv(),source="Manual verified",verified=true,createdAt=existing?.createdAt?:System.currentTimeMillis()))
-        val draw=dao.drawForDate(date) ?: return@launch
-        val scored=scoreDraw(draw,notifyMajorWins=true)
-        if(prefs.getBoolean("auto_backup_after_draw",false)) {
-            prefs.getString("backup_tree_uri",null)?.let { runCatching { backup.autoBackupToTree(it) } }
+        syncMutex.withLock {
+            try {
+                // Validate the whole snapshot before any database mutation.
+                val draw=db.withTransaction {
+                    val existing=dao.drawForDate(date)
+                    val candidate=DrawEntity(id=existing?.id?:0,drawDate=date,numbersCsv=nums.toCsv(),source="Manual verified",verified=true,createdAt=existing?.createdAt?:System.currentTimeMillis())
+                    BaselineCalculator.calculate(dao.allDraws().filter{it.drawDate!=date}+candidate)
+                    dao.insertDraw(candidate)
+                    baselines.refresh()
+                    dao.drawForDate(date) ?: error("Result could not be saved")
+                }
+                val scored=scoreDraw(draw,notifyMajorWins=true)
+                if(prefs.getBoolean("auto_backup_after_draw",false)) {
+                    prefs.getString("backup_tree_uri",null)?.let { runCatching { backup.autoBackupToTree(it) } }
+                }
+                refresh("Verified result saved, baseline updated, and $scored ticket outcomes scored")
+            } catch(error:Exception) { refresh("Could not save result: ${error.message}") }
         }
-        refresh("Verified result saved and $scored ticket outcomes scored")
     }
 
     private suspend fun scoreDraw(draw:DrawEntity,notifyMajorWins:Boolean):Int {
@@ -235,7 +256,9 @@ class LottoViewModel(app:Application):AndroidViewModel(app) {
         runCatching{backup.backupToUri(uri)}.onSuccess{refresh("Backup saved")}.onFailure{refresh("Backup failed: ${it.message}")}
     }
     fun restoreFrom(uri:Uri)=viewModelScope.launch(Dispatchers.IO){
-        runCatching{backup.restoreFromUri(uri)}.onSuccess{refresh("Backup restored and checksum verified")}.onFailure{refresh("Restore blocked: ${it.message}")}
+        syncMutex.withLock {
+            runCatching{backup.restoreFromUri(uri)}.onSuccess{refresh("Backup restored, checksum verified, and baseline updated")}.onFailure{refresh("Restore blocked: ${it.message}")}
+        }
     }
     fun setBackupTree(uri:Uri){prefs.edit().putString("backup_tree_uri",uri.toString()).apply();_state.value=_state.value.copy(message="Backup folder selected")}
     fun setAutoBackup(enabled:Boolean){prefs.edit().putBoolean("auto_backup_after_draw",enabled).apply();_state.value=_state.value.copy(message=if(enabled)"Automatic backup after each result enabled" else "Automatic backup disabled")}
