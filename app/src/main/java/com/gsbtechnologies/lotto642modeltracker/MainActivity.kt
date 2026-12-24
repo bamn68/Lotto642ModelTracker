@@ -41,6 +41,10 @@ import java.util.*
 class MainActivity:ComponentActivity(){
     private val vm:LottoViewModel by viewModels()
     private val notificationPermission=registerForActivityResult(ActivityResultContracts.RequestPermission()){}
+    override fun onResume(){
+        super.onResume()
+        vm.refreshOnForeground()
+    }
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
         if(Build.VERSION.SDK_INT>=33) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -134,6 +138,11 @@ private fun winningNumbersForTicket(s:LottoState,t:TicketEntity):Set<Int>?{
     var fields by remember{mutableStateOf(List(6){""})}
     var error by remember{mutableStateOf<String?>(null)}
     LazyColumn(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+        item{SectionCard("Online results"){
+            Text("Latest saved draw: ${s.draws.firstOrNull()?.drawDate ?: "none"}")
+            Text(s.syncStatus ?: "Tap Refresh Results to check PCSO.")
+            Button(onClick={vm.refreshLatestPcsoResult()},enabled=!s.syncing,modifier=Modifier.fillMaxWidth()){Text(if(s.syncing) "CHECKING PCSO…" else "REFRESH RESULTS")}
+        }}
         item{Text("Record verified draw result",fontSize=24.sp,fontWeight=FontWeight.Bold);Text("A result must be verified before ticket matching or a Major Win Alert can fire.")}
         item{OutlinedTextField(date,{date=it},label={Text("Draw date YYYY-MM-DD")},modifier=Modifier.fillMaxWidth())}
         item{Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){fields.forEachIndexed{i,v->OutlinedTextField(v,{x->fields=fields.toMutableList().also{it[i]=x.filter(Char::isDigit).take(2)}},modifier=Modifier.weight(1f),singleLine=true,label={Text("${i+1}")})}}}
@@ -195,7 +204,7 @@ private fun winningNumbersForTicket(s:LottoState,t:TicketEntity):Set<Int>?{
             Button(onClick={vm.testMajorWin()},Modifier.fillMaxWidth()){Text("TEST SELECTED ALERT SOUND")}
             OutlinedButton(onClick={activity.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,activity.packageName))},Modifier.fillMaxWidth()){Text("ANDROID NOTIFICATION SETTINGS")}
         }}
-        item{Text("App version 1.1.2 • Model V1.0\nPackage ID is fixed for in-place updates. Future database changes must use non-destructive Room migrations.",fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
+        item{Text("App version 1.1.3 • Model V1.0\nPackage ID is fixed for in-place updates. Future database changes must use non-destructive Room migrations.",fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
     }
 }
 
