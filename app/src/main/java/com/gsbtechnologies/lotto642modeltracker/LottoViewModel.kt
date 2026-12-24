@@ -9,6 +9,8 @@ import com.gsbtechnologies.lotto642modeltracker.backup.BackupManager
 import com.gsbtechnologies.lotto642modeltracker.data.*
 import com.gsbtechnologies.lotto642modeltracker.model.*
 import com.gsbtechnologies.lotto642modeltracker.network.Pcso642ResultProvider
+import com.gsbtechnologies.lotto642modeltracker.network.Pcso642Result
+import com.gsbtechnologies.lotto642modeltracker.network.PcsoBrowserImport
 import com.gsbtechnologies.lotto642modeltracker.notifications.MajorWinNotifier
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -98,6 +100,29 @@ class LottoViewModel(app:Application):AndroidViewModel(app) {
             return
         }
 
+        applyOfficialResults(results, startup, "PCSO official online")
+    }
+
+    fun importBrowserResults(rows:List<String>) {
+        _state.value=_state.value.copy(syncing=true,syncStatus="Importing selected PCSO results…")
+        viewModelScope.launch(Dispatchers.IO) {
+            syncMutex.withLock {
+                lastSyncAttemptAt=System.currentTimeMillis()
+                try {
+                    val results=PcsoBrowserImport.decodeRows(rows)
+                    applyOfficialResults(results, false, "PCSO official browser (user imported)")
+                } catch(error:Exception) {
+                    val message="PCSO import failed: ${error.message ?: "invalid result data"}"
+                    _state.value=_state.value.copy(syncStatus=message)
+                    refresh(message)
+                } finally {
+                    _state.value=_state.value.copy(syncing=false)
+                }
+            }
+        }
+    }
+
+    private suspend fun applyOfficialResults(results:List<Pcso642Result>, startup:Boolean, source:String) {
         var inserted=0
         var upgraded=0
         var conflicts=0
@@ -123,13 +148,13 @@ class LottoViewModel(app:Application):AndroidViewModel(app) {
                     id=existing?.id?:0,
                     drawDate=result.drawDate,
                     numbersCsv=csv,
-                    source="PCSO official online",
+                    source=source,
                     verified=true,
                     createdAt=existing?.createdAt?:System.currentTimeMillis()
                 )
             )
             val draw=dao.drawForDate(result.drawDate)
-                ?: DrawEntity(drawId,result.drawDate,csv,"PCSO official online",true)
+                ?: DrawEntity(drawId,result.drawDate,csv,source,true)
 
             // Only a newly accepted/verified result can trigger the loud Bought & Locked alert.
             // A later app launch sees the verified row and will not alert again for the same draw.
