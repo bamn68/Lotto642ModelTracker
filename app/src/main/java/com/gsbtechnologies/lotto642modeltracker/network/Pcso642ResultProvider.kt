@@ -1,5 +1,7 @@
 package com.gsbtechnologies.lotto642modeltracker.network
 
+import java.net.CookieManager
+import java.net.CookiePolicy
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -22,7 +24,9 @@ class Pcso642ResultProvider(
     fun fetchRecent(windowDays: Long = 21): List<Pcso642Result> {
         val today = LocalDate.now(ZoneId.of("Asia/Manila"))
         val from = today.minusDays(windowDays.coerceAtLeast(1))
-        val initialHtml = request("GET")
+        // Keep ASP.NET session cookies local to this refresh, including the search POST.
+        val cookies = CookieManager(null, CookiePolicy.ACCEPT_ORIGINAL_SERVER)
+        val initialHtml = request("GET", cookies = cookies)
         val state = Pcso642ResultParser.extractAspNetState(initialHtml)
         require(state.viewState.isNotBlank()) { "PCSO page did not provide __VIEWSTATE" }
         require(state.eventValidation.isNotBlank()) { "PCSO page did not provide __EVENTVALIDATION" }
@@ -44,8 +48,8 @@ class Pcso642ResultProvider(
             "ctl00\$ctl00\$cphContainer\$cpContent\$ddlSelectGame" to "0",
             "ctl00\$ctl00\$cphContainer\$cpContent\$btnSearch" to "Search Lotto"
         )
-        val html = request("POST", encodeForm(form))
-        return Pcso642ResultParser.parseResults(html)
+        val html = request("POST", encodeForm(form), cookies)
+        val results = Pcso642ResultParser.parseResults(html)
             .filter { result ->
                 runCatching { LocalDate.parse(result.drawDate) }
                     .getOrNull()
@@ -53,9 +57,11 @@ class Pcso642ResultProvider(
             }
             .distinctBy { it.drawDate }
             .sortedByDescending { it.drawDate }
+        check(results.isNotEmpty()) { "PCSO returned no readable Lotto 6/42 results. Saved results have been kept; please retry later." }
+        return results
     }
 
-    private fun request(method: String, body: String? = null): String {
+    private fun request(method: String, body: String? = null, cookies: CookieManager): String {
         val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = method
             connectTimeout = 10_000
@@ -71,10 +77,15 @@ class Pcso642ResultProvider(
             }
         }
         try {
+            cookies.get(URL(endpoint).toURI(), emptyMap()).forEach { (name, values) ->
+                connection.setRequestProperty(name, values.joinToString("; "))
+            }
             if (body != null) {
                 connection.outputStream.use { it.write(body.toByteArray(StandardCharsets.UTF_8)) }
             }
             val code = connection.responseCode
+            cookies.put(URL(endpoint).toURI(), connection.headerFields.filterKeys { it != null })
+            if (code == 403) throw IllegalStateException("PCSO denied the online request (HTTP 403). Saved results have been kept; please retry later.")
             if (code !in 200..299) throw IllegalStateException("PCSO returned HTTP $code")
             return connection.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
         } finally {
