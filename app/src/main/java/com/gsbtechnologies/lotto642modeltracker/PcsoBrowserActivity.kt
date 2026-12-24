@@ -124,7 +124,7 @@ class PcsoBrowserActivity : ComponentActivity() {
     }
 
     private fun updateCount() { done.text = "DONE (${selected.size} RESULTS)"; done.isEnabled = selected.isNotEmpty() }
-    private fun encodedRows() = ArrayList(selected.values.map { "${it.drawDate}|${it.numbers.joinToString(",")}" })
+    private fun encodedRows() = ArrayList(selected.values.map { "${it.drawDate}|${it.numbers.joinToString(",")}|${it.jackpotCentavos ?: ""}|${it.jackpotWinners ?: ""}" })
     private fun returnResults() {
         if (selected.isEmpty()) return
         setResult(RESULT_OK, Intent().putStringArrayListExtra(ROWS, encodedRows()))
