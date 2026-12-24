@@ -146,6 +146,7 @@ private fun winningNumbersForTicket(s:LottoState,t:TicketEntity):Set<Int>?{
         item{SectionCard("Online results"){
             Button(onClick={browserImporter.launch(Intent(context,PcsoBrowserActivity::class.java))},enabled=!s.syncing,modifier=Modifier.fillMaxWidth()){Text("IMPORT FROM PCSO BROWSER")}
             Text("Open PCSO, search Lotto 6/42, add the displayed results, then tap Done.")
+            Text("Long-term baseline: ${s.baseline.firstOrNull()?.totalDraws ?: 0} draws; latest included date: ${s.baseline.firstOrNull()?.cutoffDate ?: "—"}")
             Text("Latest saved draw: ${s.draws.firstOrNull()?.drawDate ?: "none"}")
             Text(s.syncStatus ?: "Tap Refresh Results to check PCSO.")
             Button(onClick={vm.refreshLatestPcsoResult()},enabled=!s.syncing,modifier=Modifier.fillMaxWidth()){Text(if(s.syncing) "CHECKING PCSO…" else "REFRESH RESULTS")}
@@ -211,7 +212,7 @@ private fun winningNumbersForTicket(s:LottoState,t:TicketEntity):Set<Int>?{
             Button(onClick={vm.testMajorWin()},Modifier.fillMaxWidth()){Text("TEST SELECTED ALERT SOUND")}
             OutlinedButton(onClick={activity.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,activity.packageName))},Modifier.fillMaxWidth()){Text("ANDROID NOTIFICATION SETTINGS")}
         }}
-        item{Text("App version 1.1.4 • Model V1.0\nPackage ID is fixed for in-place updates. Future database changes must use non-destructive Room migrations.",fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
+        item{Text("App version 1.1.5 • Model V1.0\nPackage ID is fixed for in-place updates. Future database changes must use non-destructive Room migrations.",fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
     }
 }
 
