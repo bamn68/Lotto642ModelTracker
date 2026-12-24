@@ -4,6 +4,8 @@ import androidx.room.*
 
 const val UPDATE_DRAW_PRIZE_SQL = "UPDATE draws SET jackpotCentavos=:amount, jackpotWinners=:winners WHERE id=:drawId"
 
+const val DELETE_TICKETS_BY_IDS_SQL = "DELETE FROM tickets WHERE id IN (:ids)"
+
 @Dao
 interface LottoDao {
     @Query("SELECT * FROM draws ORDER BY drawDate DESC") suspend fun allDraws(): List<DrawEntity>
@@ -28,6 +30,9 @@ interface LottoDao {
 
     @Query("UPDATE tickets SET bought=:bought, lockedAt=CASE WHEN :bought=1 THEN COALESCE(lockedAt,:now) ELSE NULL END WHERE id=:ticketId AND isRandomControl=0")
     suspend fun setBought(ticketId: Long, bought: Boolean, now: Long)
+
+    @Query(DELETE_TICKETS_BY_IDS_SQL)
+    suspend fun deleteTicketIds(ids: List<Long>): Int
 
     @Query("DELETE FROM matches") suspend fun clearMatches()
     @Query("DELETE FROM tickets") suspend fun clearTickets()
