@@ -3,6 +3,8 @@ package com.gsbtechnologies.lotto642modeltracker.backup
 import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
+import androidx.room.withTransaction
+import com.gsbtechnologies.lotto642modeltracker.BuildConfig
 import com.gsbtechnologies.lotto642modeltracker.data.*
 import org.json.JSONArray
 import org.json.JSONObject
@@ -12,7 +14,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-class BackupManager(private val context: Context, private val dao: LottoDao) {
+class BackupManager(private val context: Context, private val db: AppDatabase) {
+    private val dao = db.lottoDao()
+    private val baselines = BaselineRepository(db)
     private fun sha(value: String): String =
         MessageDigest.getInstance("SHA-256")
             .digest(value.toByteArray())
@@ -61,11 +65,10 @@ class BackupManager(private val context: Context, private val dao: LottoDao) {
         val payload = root.getString("payload")
         require(sha(payload) == root.getString("sha256")) { "Backup checksum failed" }
 
-        backupToFile(File(context.filesDir, "safety_backups/pre_restore_${System.currentTimeMillis()}.l642"))
         val p = JSONObject(payload)
 
         val baselines = p.getJSONArray("baseline").objects().map {
-            BaselineFrequencyEntity(it.getInt("number"), it.getInt("count"), it.getInt("totalDraws"))
+            BaselineFrequencyEntity(it.getInt("number"), it.getInt("count"), it.getInt("totalDraws"), it.optString("cutoffDate", BaselineCalculator.ANCHOR_DATE))
         }
         val draws = p.getJSONArray("draws").objects().map {
             DrawEntity(
@@ -95,12 +98,17 @@ class BackupManager(private val context: Context, private val dao: LottoDao) {
             )
         }
 
+        if(p.has("baselineAnchor")) require(p.getString("baselineAnchor") == BaselineCalculator.ANCHOR_ID) { "Unsupported baseline anchor" }
+        BaselineCalculator.validateBackup(baselines, draws)
+        val rebuiltBaseline = BaselineCalculator.calculate(draws)
+        backupToFile(File(context.filesDir, "safety_backups/pre_restore_${System.currentTimeMillis()}.l642"))
+        db.withTransaction {
         dao.clearMatches()
         dao.clearTickets()
         dao.clearRuns()
         dao.clearDraws()
         dao.clearBaseline()
-        dao.insertBaseline(baselines)
+        dao.insertBaseline(rebuiltBaseline)
         dao.insertDraws(draws)
 
         val runMap = mutableMapOf<Long, Long>()
@@ -123,11 +131,13 @@ class BackupManager(private val context: Context, private val dao: LottoDao) {
             old.copy(id = 0, ticketId = ticketId, drawId = drawId)
         }
         dao.insertMatches(rebuilt)
+        }
     }
 
-    private suspend fun buildPayload(): JSONObject {
+    private suspend fun buildPayload(): JSONObject = db.withTransaction {
+        val baseline = baselines.refresh()
         fun baselineJson(x: BaselineFrequencyEntity) = JSONObject()
-            .put("number", x.number).put("count", x.count).put("totalDraws", x.totalDraws)
+            .put("number", x.number).put("count", x.count).put("totalDraws", x.totalDraws).put("cutoffDate", x.cutoffDate)
         fun drawJson(x: DrawEntity) = JSONObject()
             .put("id", x.id).put("drawDate", x.drawDate).put("numbersCsv", x.numbersCsv)
             .put("source", x.source).put("verified", x.verified).put("createdAt", x.createdAt)
@@ -145,10 +155,11 @@ class BackupManager(private val context: Context, private val dao: LottoDao) {
             .put("matchCount", x.matchCount).put("matchedCsv", x.matchedCsv)
             .put("prizeAmount", x.prizeAmount)
 
-        return JSONObject()
+        JSONObject()
             .put("createdAt", System.currentTimeMillis())
-            .put("appVersion", "1.0.0")
-            .put("baseline", JSONArray(dao.allBaseline().map(::baselineJson)))
+            .put("appVersion", BuildConfig.VERSION_NAME)
+            .put("baselineAnchor", BaselineCalculator.ANCHOR_ID)
+            .put("baseline", JSONArray(baseline.map(::baselineJson)))
             .put("draws", JSONArray(dao.allDraws().map(::drawJson)))
             .put("runs", JSONArray(dao.allRuns().map(::runJson)))
             .put("tickets", JSONArray(dao.allTickets().map(::ticketJson)))
