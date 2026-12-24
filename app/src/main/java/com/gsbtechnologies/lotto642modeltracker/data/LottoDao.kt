@@ -2,6 +2,8 @@ package com.gsbtechnologies.lotto642modeltracker.data
 
 import androidx.room.*
 
+const val UPDATE_DRAW_PRIZE_SQL = "UPDATE draws SET jackpotCentavos=:amount, jackpotWinners=:winners WHERE id=:drawId"
+
 @Dao
 interface LottoDao {
     @Query("SELECT * FROM draws ORDER BY drawDate DESC") suspend fun allDraws(): List<DrawEntity>
@@ -9,6 +11,9 @@ interface LottoDao {
     @Query("SELECT * FROM model_runs ORDER BY generatedAt DESC") suspend fun allRuns(): List<ModelRunEntity>
     @Query("SELECT * FROM tickets ORDER BY id DESC") suspend fun allTickets(): List<TicketEntity>
     @Query("SELECT * FROM matches ORDER BY id DESC") suspend fun allMatches(): List<MatchEntity>
+
+    @Query(UPDATE_DRAW_PRIZE_SQL)
+    suspend fun updateDrawPrize(drawId: Long, amount: Long?, winners: Int?)
 
     @Insert(onConflict=OnConflictStrategy.REPLACE) suspend fun insertDraw(draw: DrawEntity): Long
     @Insert(onConflict=OnConflictStrategy.REPLACE) suspend fun insertDraws(draws: List<DrawEntity>)
