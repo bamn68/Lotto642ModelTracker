@@ -1,4 +1,4 @@
-# Lotto 6/42 Model Tracker — Android V1.1.7
+# Lotto 6/42 Model Tracker — Android V1.1.8
 
 A local-first Android app for **prospectively** generating and auditing Philippine Lotto 6/42 model portfolios. It does not claim to predict a fair lottery; all distinct 6-number combinations remain equally likely. The model is a disciplined selection/coverage framework and is evaluated against an equal-size random-control portfolio.
 
@@ -53,3 +53,7 @@ Home shows the latest completed draw's jackpot amount, number of jackpot winners
 ## Ticket draw dates
 
 Both Tickets and Generate show the stored target draw date on every ticket card. Each date comes from that ticket's own model run, so historical tickets keep their original draw date as results advance. A missing run is labeled Unknown rather than being assigned the current next draw.
+
+## Delete selected tickets
+
+Tickets provides per-card selection, Select All, Clear and Delete Selected. Confirming removes the selected tickets, their paired random-control lines and match history. Draw results, baseline data and unselected tickets remain. See [1.1.8 release notes](RELEASE_NOTES_1.1.8.md).
