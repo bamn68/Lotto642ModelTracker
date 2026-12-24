@@ -25,6 +25,8 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -125,16 +127,43 @@ private fun winningNumbersForTicket(s:LottoState,t:TicketEntity):Set<Int>?{
         item{Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(16.dp)){FilledTonalIconButton(onClick={count=(count-1).coerceAtLeast(1)}){Icon(Icons.Default.Remove,null)};Text("$count",fontSize=32.sp,fontWeight=FontWeight.Bold);FilledTonalIconButton(onClick={count=(count+1).coerceAtMost(100)}){Icon(Icons.Default.Add,null)};Spacer(Modifier.weight(1f));Text("₱${count*20}",fontSize=20.sp,fontWeight=FontWeight.Bold)}}
         item{Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){listOf(5,10,15,20).forEach{n->FilterChip(selected=count==n,onClick={count=n},label={Text("$n")})}}}
         item{Button(onClick={vm.generate(count)},Modifier.fillMaxWidth().height(52.dp)){Text("GENERATE $count LINES")}}
-        if(run!=null) item{Text("Latest portfolio • ${run.targetDrawDate} • ${run.requestedLines} lines",fontWeight=FontWeight.SemiBold)}
+        if(run!=null) item{Text("Latest portfolio • ${run.targetDrawDate} • ${tickets.size} of ${run.requestedLines} lines remaining",fontWeight=FontWeight.SemiBold)}
         items(tickets,key={it.id}){ticket->TicketCard(ticket,targetDrawDateForTicket(s,ticket),winningNumbersForTicket(s,ticket),onBought={vm.setBought(ticket.id,!ticket.bought)})}
     }
 }
 
 @Composable fun TicketsScreen(vm:LottoViewModel,s:LottoState){
     val models=s.tickets.filter{!it.isRandomControl}
-    LazyColumn(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
-        item{Text("Generated & purchased tickets",fontSize=24.sp,fontWeight=FontWeight.Bold);Text("Bought tickets are timestamped and locked for prospective evaluation.")}
-        items(models,key={it.id}){ticket->TicketCard(ticket,targetDrawDateForTicket(s,ticket),winningNumbersForTicket(s,ticket),onBought={vm.setBought(ticket.id,!ticket.bought)})}
+    val availableIds=models.map{it.id}.toSet()
+    var selected by remember{mutableStateOf(emptySet<Long>())}
+    var pendingDeletion by remember{mutableStateOf<Set<Long>?>(null)}
+    val selectedIds=selected.intersect(availableIds)
+    val allSelected=availableIds.isNotEmpty() && selectedIds.size==availableIds.size
+    LaunchedEffect(availableIds){selected=selected.intersect(availableIds)}
+    Column(Modifier.fillMaxSize().padding(16.dp)){
+        Text("Generated & purchased tickets",fontSize=24.sp,fontWeight=FontWeight.Bold)
+        Text("Select tickets below, or select all.",fontSize=14.sp)
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+            Checkbox(checked=allSelected,onCheckedChange={checked->selected=if(checked)availableIds else emptySet()},enabled=availableIds.isNotEmpty()&&!s.busy,modifier=Modifier.semantics{contentDescription="Select all tickets"})
+            Text("Select all (${models.size})",Modifier.weight(1f))
+            if(selectedIds.isNotEmpty()) TextButton(onClick={selected=emptySet()},enabled=!s.busy){Text("Clear")}
+        }
+        Button(onClick={pendingDeletion=selectedIds.toSet()},enabled=selectedIds.isNotEmpty()&&!s.busy,colors=ButtonDefaults.buttonColors(containerColor=MaterialTheme.colorScheme.error),modifier=Modifier.fillMaxWidth()){
+            Icon(Icons.Default.Delete,null);Spacer(Modifier.width(8.dp));Text("DELETE SELECTED (${selectedIds.size})")
+        }
+        Spacer(Modifier.height(10.dp))
+        if(models.isEmpty()) Text("No tickets saved. Generate recommendations to add tickets.",color=MaterialTheme.colorScheme.onSurfaceVariant)
+        LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(10.dp)){
+            items(models,key={it.id}){ticket->TicketCard(ticket,targetDrawDateForTicket(s,ticket),winningNumbersForTicket(s,ticket),selected=ticket.id in selectedIds,onSelectionChange={checked->selected=if(checked)selected+ticket.id else selected-ticket.id},enabled=!s.busy,onBought={vm.setBought(ticket.id,!ticket.bought)})}
+        }
+    }
+    val pending=pendingDeletion
+    if(pending!=null){
+        val deleting=models.filter{it.id in pending}
+        val bought=deleting.count{it.bought}
+        AlertDialog(onDismissRequest={pendingDeletion=null},title={Text("Delete ${deleting.size} ticket(s)?")},text={
+            Text("${if(bought>0) "$bought selected ticket(s) are marked bought.\n\n" else ""}Their recorded matches and paired random-control lines will also be deleted. This cannot be undone.")
+        },confirmButton={TextButton(onClick={vm.deleteTickets(pending);selected=selected-pending;pendingDeletion=null},enabled=deleting.isNotEmpty()&&!s.busy){Text("Delete",color=MaterialTheme.colorScheme.error)}},dismissButton={TextButton(onClick={pendingDeletion=null}){Text("Cancel")}})
     }
 }
 
@@ -216,7 +245,7 @@ private fun winningNumbersForTicket(s:LottoState,t:TicketEntity):Set<Int>?{
             Button(onClick={vm.testMajorWin()},Modifier.fillMaxWidth()){Text("TEST SELECTED ALERT SOUND")}
             OutlinedButton(onClick={activity.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,activity.packageName))},Modifier.fillMaxWidth()){Text("ANDROID NOTIFICATION SETTINGS")}
         }}
-        item{Text("App version 1.1.7 • Model V1.0\nPackage ID is fixed for in-place updates. Future database changes must use non-destructive Room migrations.",fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
+        item{Text("App version 1.1.8 • Model V1.0\nPackage ID is fixed for in-place updates. Future database changes must use non-destructive Room migrations.",fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
     }
 }
 
@@ -227,6 +256,28 @@ private fun winningNumbersForTicket(s:LottoState,t:TicketEntity):Set<Int>?{
 @Composable fun Ball(n:Int,small:Boolean=false){Box(Modifier.size(if(small)36.dp else 43.dp).background(MaterialTheme.colorScheme.primary,CircleShape),contentAlignment=Alignment.Center){Text("%02d".format(n),color=MaterialTheme.colorScheme.onPrimary,fontWeight=FontWeight.Bold,fontSize=if(small)13.sp else 15.sp)}}
 @Composable fun TicketNumberRow(nums:List<Int>,winningNumbers:Set<Int>?){Row(horizontalArrangement=Arrangement.spacedBy(7.dp)){nums.forEach{n->if(winningNumbers==null)Ball(n)else TicketResultBall(n,n in winningNumbers)}}}
 @Composable fun TicketResultBall(n:Int,matched:Boolean){val fill=if(matched)TicketMatchGreen else TicketMissRed;Box(Modifier.size(43.dp).background(fill,CircleShape),contentAlignment=Alignment.Center){Text("%02d".format(n),color=Color.White,fontWeight=FontWeight.Bold,fontSize=15.sp)}}
-@Composable fun TicketCard(t:TicketEntity,targetDrawDate:String?,winningNumbers:Set<Int>?=null,onBought:()->Unit){Card(border=if(t.bought)BorderStroke(2.dp,MaterialTheme.colorScheme.secondary)else null){Column(Modifier.fillMaxWidth().padding(14.dp)){Row{Text("LINE %02d".format(t.lineNumber),fontWeight=FontWeight.Bold);Spacer(Modifier.weight(1f));Text("Score ${"%.2f".format(t.selectionScore)}",fontSize=12.sp)};Spacer(Modifier.height(4.dp));Text("Draw date: ${targetDrawDate ?: "Unknown"}",fontWeight=FontWeight.SemiBold,fontSize=14.sp,color=MaterialTheme.colorScheme.primary);Spacer(Modifier.height(8.dp));TicketNumberRow(t.numbersCsv.toNumbers(),winningNumbers);Spacer(Modifier.height(8.dp));Text(t.strategy,fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant);Button(onClick=onBought,colors=ButtonDefaults.buttonColors(containerColor=TicketActionBlue,contentColor=Color.White),modifier=Modifier.fillMaxWidth()){Icon(if(t.bought)Icons.Default.Lock else Icons.Default.ShoppingCart,null);Spacer(Modifier.width(6.dp));Text(if(t.bought)"BOUGHT & LOCKED" else "MARK BOUGHT")};t.lockedAt?.let{Text("Locked ${SimpleDateFormat("MMM d, h:mm a",Locale.US).format(Date(it))}",fontSize=11.sp)}}}}
+@Composable fun TicketCard(t:TicketEntity,targetDrawDate:String?,winningNumbers:Set<Int>?=null,selected:Boolean=false,onSelectionChange:((Boolean)->Unit)?=null,enabled:Boolean=true,onBought:()->Unit){
+    Card(border=if(selected)BorderStroke(2.dp,MaterialTheme.colorScheme.primary)else if(t.bought)BorderStroke(2.dp,MaterialTheme.colorScheme.secondary)else null){
+        Column(Modifier.fillMaxWidth().padding(14.dp)){
+            Row(verticalAlignment=Alignment.CenterVertically){
+                if(onSelectionChange!=null) Checkbox(checked=selected,onCheckedChange=onSelectionChange,enabled=enabled,modifier=Modifier.semantics{contentDescription="Select line ${t.lineNumber}, draw date ${targetDrawDate ?: "unknown"}"})
+                Text("LINE %02d".format(t.lineNumber),fontWeight=FontWeight.Bold)
+                Spacer(Modifier.weight(1f))
+                Text("Score ${"%.2f".format(t.selectionScore)}",fontSize=12.sp)
+            }
+            Spacer(Modifier.height(4.dp))
+            Text("Draw date: ${targetDrawDate ?: "Unknown"}",fontWeight=FontWeight.SemiBold,fontSize=14.sp,color=MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(8.dp))
+            TicketNumberRow(t.numbersCsv.toNumbers(),winningNumbers)
+            Spacer(Modifier.height(8.dp))
+            Text(t.strategy,fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Button(onClick=onBought,enabled=enabled,colors=ButtonDefaults.buttonColors(containerColor=TicketActionBlue,contentColor=Color.White),modifier=Modifier.fillMaxWidth()){
+                Icon(if(t.bought)Icons.Default.Lock else Icons.Default.ShoppingCart,null)
+                Spacer(Modifier.width(6.dp));Text(if(t.bought)"BOUGHT & LOCKED" else "MARK BOUGHT")
+            }
+            t.lockedAt?.let{Text("Locked ${SimpleDateFormat("MMM d, h:mm a",Locale.US).format(Date(it))}",fontSize=11.sp)}
+        }
+    }
+}
 @Composable fun MetricCard(label:String,value:String,modifier:Modifier=Modifier){Card(modifier){Column(Modifier.padding(12.dp)){Text(value,fontSize=22.sp,fontWeight=FontWeight.Bold);Text(label,fontSize=11.sp)}}}
 @Composable fun StatRow(label:String,value:Int){Row(Modifier.fillMaxWidth()){Text(label);Spacer(Modifier.weight(1f));Text(value.toString(),fontWeight=FontWeight.Bold)}}
